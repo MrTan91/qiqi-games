@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob:; media-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'"><title>猫猫定身挑战</title>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>猫猫定身挑战</title>
+<style>
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;height:100%;overflow:hidden;background:#1b1420;
+    font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;color:#fff}
+  #wrap{position:relative;width:100%;height:100%;display:flex;align-items:center;justify-content:center}
+  canvas{display:block;touch-action:none;border-radius:14px;box-shadow:0 10px 40px rgba(0,0,0,.55)}
+  .hud{position:absolute;top:14px;left:0;right:0;display:flex;justify-content:center;gap:26px;
+    font-size:15px;letter-spacing:1px;pointer-events:none;text-shadow:0 2px 6px #000}
+  .hud b{color:#ffa8d6;font-weight:700}
+  .freeze-tag{position:absolute;bottom:18px;left:50%;transform:translateX(-50%);
+    font-size:13px;color:#cfc4dc;pointer-events:none;white-space:nowrap}
+  .panel{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;
+    background:rgba(20,14,26,.86);backdrop-filter:blur(4px);text-align:center;padding:24px;border-radius:14px}
+  .panel.hide{display:none}
+  .panel h1{margin:0 0 6px;font-size:26px;letter-spacing:2px;color:#ffb3dc}
+  .panel p{margin:5px 0;font-size:14px;color:#cfc4dc;line-height:1.7}
+  .panel .big{font-size:34px;color:#ffd94a;margin:10px 0 2px;letter-spacing:1px}
+  button{margin-top:20px;padding:12px 34px;font-size:16px;border:0;border-radius:999px;cursor:pointer;
+    background:linear-gradient(135deg,#ff8fc8,#7fd8ff);color:#2a1330;font-weight:700;letter-spacing:1px;
+    box-shadow:0 6px 22px rgba(255,143,200,.4)}
+  button:active{transform:translateY(1px)}
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="cv"></canvas>
+  <div class="hud"><span>时间 <b id="t">0.0</b>s</span><span>猫 <b id="c">1</b></span><span>最高 <b id="b">0.0</b>s</span></div>
+  <div class="freeze-tag">按住空格 / 按住屏幕 = 定身（猫看不见你）</div>
+
+  <div class="panel" id="start">
+    <h1>猫猫定身挑战</h1>
+    <p>WASD / 方向键移动</p>
+    <p>按住 <b>空格</b>（手机按住屏幕）定身不动，猫就看不见你</p>
+    <p>但一直定着不动也不会涨分，猫会慢慢摸到你身边</p>
+    <p>撑得越久越厉害，被猫碰到就结束</p>
+    <button id="btn">开始</button>
+  </div>
+
+  <div class="panel hide" id="over">
+    <h1>被猫逮到了</h1>
+    <div class="big" id="score">0.0s</div>
+    <p id="tip"></p>
+    <button id="again">再来一次</button>
+  </div>
+</div>
+<script>
+(function(){
+  var cv=document.getElementById('cv'),ctx=cv.getContext('2d'),wrap=document.getElementById('wrap');
+  var tEl=document.getElementById('t'),cEl=document.getElementById('c'),bEl=document.getElementById('b');
+  var startPanel=document.getElementById('start'),overPanel=document.getElementById('over');
+  var scoreEl=document.getElementById('score'),tipEl=document.getElementById('tip');
+
+  var W=0,H=0,DPR=Math.min(window.devicePixelRatio||1,2);
+  function resize(){
+    var side=Math.min(window.innerWidth,window.innerHeight)-20;
+    W=Math.max(260,side);H=W;
+    cv.style.width=W+'px';cv.style.height=H+'px';
+    cv.width=W*DPR;cv.height=H*DPR;ctx.setTransform(DPR,0,0,DPR,0,0);
+  }
+  window.addEventListener('resize',resize);resize();
+
+  var keys={},freeze=false,state='idle',best=0;
+  window.addEventListener('keydown',function(e){
+    if(e.code==='Space'){freeze=true;e.preventDefault();if(state==='idle')start();}
+    keys[e.key.toLowerCase()]=true;
+  });
+  window.addEventListener('keyup',function(e){
+    if(e.code==='Space'){freeze=false;}
+    keys[e.key.toLowerCase()]=false;
+  });
+  cv.addEventListener('pointerdown',function(e){e.preventDefault();freeze=true;if(state==='idle')start();});
+  window.addEventListener('pointerup',function(){freeze=false;});
+  window.addEventListener('pointercancel',function(){freeze=false;});
+
+  var player,gcats,t,fishList,lastSeen;
+
+  function reset(){
+    player={x:W/2,y:H/2,r:Math.max(9,W*0.028),vx:0,vy:0};
+    lastSeen={x:player.x,y:player.y};
+    gcats=[mkCat()];
+    t=0;fishList=[];state='play';
+    scoreEl.textContent='0.0s';overPanel.classList.add('hide');startPanel.classList.add('hide');
+  }
+  function mkCat(){
+    var side=Math.floor(Math.random()*4),m=30,x,y;
+    if(side===0){x=Math.random()*W;y=-m;}
+    else if(side===1){x=Math.random()*W;y=H+m;}
+    else if(side===2){x=-m;y=Math.random()*H;}
+    else{x=W+m;y=Math.random()*H;}
+    return {x:x,y:y,r:Math.max(10,W*0.03),ang:Math.random()*6.28,wander:0,alert:0};
+  }
+  function start(){reset();last=performance.now();requestAnimationFrame(loop);}
+
+  document.getElementById('btn').onclick=start;
+  document.getElementById('again').onclick=start;
+
+  var last=0;
+  function loop(now){
+    var dt=Math.min((now-last)/1000,0.04);last=now;
+    if(state==='play')update(dt);
+    draw();
+    requestAnimationFrame(loop);
+  }
+
+  function update(dt){
+    var spd=Math.max(150,W*0.55);
+    var ax=0,ay=0;
+    if(keys['a']||keys['arrowleft'])ax-=1;
+    if(keys['d']||keys['arrowright'])ax+=1;
+    if(keys['w']||keys['arrowup'])ay-=1;
+    if(keys['s']||keys['arrowdown'])ay+=1;
+    var len=Math.hypot(ax,ay)||1;ax/=len;ay/=len;
+
+    if(freeze){
+      player.vx*=0.82;player.vy*=0.82;
+      player.x+=player.vx*dt;player.y+=player.vy*dt;
+    }else{
+      player.vx+=ax*spd*dt*7;player.vy+=ay*spd*dt*7;
+      var m=spd;
+      var vl=Math.hypot(player.vx,player.vy);
+      if(vl>m){player.vx=player.vx/vl*m;player.vy=player.vy/vl*m;}
+      player.x+=player.vx*dt;player.y+=player.vy*dt;
+      // 移动时会留下"被看见"的位置
+      lastSeen.x=player.x;lastSeen.y=player.y;
+      lastSeen.t=now();
+    }
+    var pad=player.r+6;
+    if(player.x<pad){player.x=pad;player.vx=Math.abs(player.vx)*0.3;}
+    if(player.x>W-pad){player.x=W-pad;player.vx=-Math.abs(player.vx)*0.3;}
+    if(player.y<pad){player.y=pad;player.vy=Math.abs(player.vy)*0.3;}
+    if(player.y>H-pad){player.y=H-pad;player.vy=-Math.abs(player.vy)*0.3;}
+
+    // 定身时持续加分；移动时缓慢加
+    t+=freeze?dt*1.6:dt*0.5;
+    tEl.textContent=t.toFixed(1);
+
+    var catsCount=1+Math.floor(t/12);
+    while(gcats.length<catsCount)gcats.push(mkCat());
+    cEl.textContent=gcats.length;
+
+    var catSpeed=Math.max(60,W*0.26)+t*1.8;
+    for(var i=0;i<gcats.length;i++){
+      var c=gcats[i];
+      var tx,ty;
+      if(!freeze){
+        tx=player.x;ty=player.y;
+        c.alert=Math.min(1,c.alert+dt*3);
+      }else{
+        tx=lastSeen.x;ty=lastSeen.y;
+        c.alert=Math.max(0,c.alert-dt*1.6);
+      }
+      var dx=tx-c.x,dy=ty-c.y,d=Math.hypot(dx,dy)||1;
+      var reach=freeze?12:6;
+      if(d>reach){
+        var s=catSpeed*(freeze?0.85:1);
+        c.x+=dx/d*s*dt;c.y+=dy/d*s*dt;
+        c.ang=Math.atan2(dy,dx);
+      }else if(freeze){
+        c.wander-=dt;
+        if(c.wander<=0){c.wa=Math.random()*6.28;c.wander=0.6+Math.random();}
+        c.x+=Math.cos(c.wa)*catSpeed*0.35*dt;
+        c.y+=Math.sin(c.wa)*catSpeed*0.35*dt;
+        c.ang=Math.atan2(Math.sin(c.wa),Math.cos(c.wa));
+      }
+      // 碰撞判定：定身时只有贴脸才被逮
+      var hitR=(c.r+player.r)*(freeze?0.62:0.95);
+      if(Math.hypot(c.x-player.x,c.y-player.y)<hitR){
+        if(!freeze){die();return;}
+        else if(Math.hypot(c.x-player.x,c.y-player.y)<(c.r+player.r)*0.5){die();return;}
+      }
+    }
+  }
+  function now(){return performance.now()/1000;}
+
+  function die(){
+    state='over';
+    var sc=parseFloat(tEl.textContent);
+    if(sc>best){best=sc;bEl.textContent=best.toFixed(1);}
+    scoreEl.textContent=sc.toFixed(1)+'s';
+    var tip='';
+    if(sc<8)tip='猫：这人真好追。';
+    else if(sc<20)tip='还行，至少没一上手就被逮。';
+    else if(sc<35)tip='有点东西，猫开始认真了。';
+    else tip='猫：这人不讲武德，我认输。';
+    tipEl.textContent=tip;
+    overPanel.classList.remove('hide');
+  }
+
+  function draw(){
+    ctx.clearRect(0,0,W,H);
+    // 背景棋盘
+    var g=Math.max(28,W/12);
+    for(var y=0;y<H;y+=g)for(var x=0;x<W;x+=g){
+      var alt=((x/g|0)+(y/g|0))%2===0;
+      ctx.fillStyle=alt?'#241a2c':'#1f1627';
+      ctx.fillRect(x,y,g,g);
+    }
+    if(state==='idle'){return;}
+
+    // 最后被看见的位置
+    if(freeze){
+      ctx.beginPath();ctx.arc(lastSeen.x,lastSeen.y,player.r+10,0,6.283);
+      ctx.strokeStyle='rgba(255,168,214,.35)';ctx.lineWidth=2;ctx.setLineDash([4,6]);ctx.stroke();ctx.setLineDash([]);
+    }
+
+    // 猫
+    for(var i=0;i<gcats.length;i++)drawCat(gcats[i]);
+
+    // 玩家
+    ctx.save();
+    ctx.shadowBlur=freeze?22:12;ctx.shadowColor=freeze?'#7fd8ff':'#ff8fc8';
+    ctx.beginPath();ctx.arc(player.x,player.y,player.r,0,6.283);
+    ctx.fillStyle=freeze?'#bfefff':'#ffb3dc';ctx.fill();
+    ctx.restore();
+    // 耳朵
+    ctx.fillStyle=freeze?'#bfefff':'#ffb3dc';
+    tri(player.x-player.r*0.7,player.y-player.r*0.9,player.r*0.75,player.r*0.75,-0.3);
+    tri(player.x+player.r*0.7,player.y-player.r*0.9,player.r*0.75,player.r*0.75,0.3);
+    // 眼睛
+    ctx.fillStyle='#4a2740';
+    ctx.beginPath();ctx.arc(player.x-player.r*0.32,player.y,Math.max(1.4,player.r*0.13),0,6.283);ctx.fill();
+    ctx.beginPath();ctx.arc(player.x+player.r*0.32,player.y,Math.max(1.4,player.r*0.13),0,6.283);ctx.fill();
+    if(freeze){
+      ctx.fillStyle='rgba(120,220,255,.9)';ctx.font='bold '+Math.max(10,W*0.026)+'px sans-serif';
+      ctx.textAlign='center';ctx.fillText('定',player.x,player.y-player.r-9);
+    }
+  }
+  function tri(x,y,s,size,rot){
+    ctx.save();ctx.translate(x,y);ctx.rotate(rot);
+    ctx.beginPath();ctx.moveTo(0,-size*0.5);ctx.lineTo(-size*0.45,size*0.5);ctx.lineTo(size*0.45,size*0.5);
+    ctx.closePath();ctx.fill();ctx.restore();
+  }
+  function drawCat(c){
+    ctx.save();ctx.translate(c.x,c.y);
+    var r=c.r;
+    ctx.shadowBlur=10;ctx.shadowColor='rgba(255,120,90,'+(0.25+0.5*c.alert)+')';
+    ctx.beginPath();ctx.arc(0,0,r,0,6.283);
+    ctx.fillStyle=c.alert>0.5?'#ff9a6b':'#e8724f';ctx.fill();
+    ctx.restore();
+    ctx.save();ctx.translate(c.x,c.y);ctx.rotate(c.ang);
+    ctx.fillStyle='#e8724f';
+    ctx.beginPath();ctx.moveTo(r*0.35,-r*0.45);ctx.lineTo(r*0.35,-r*1.05);ctx.lineTo(r*0.85,-r*0.4);ctx.closePath();ctx.fill();
+    ctx.beginPath();ctx.moveTo(r*0.35,r*0.45);ctx.lineTo(r*0.35,r*1.05);ctx.lineTo(r*0.85,r*0.4);ctx.closePath();ctx.fill();
+    ctx.restore();
+    // 眼睛朝向
+    ctx.fillStyle='#20131a';
+    var ex=Math.cos(c.ang)*r*0.35,ey=Math.sin(c.ang)*r*0.35;
+    ctx.beginPath();ctx.arc(c.x+ex-r*0.18,c.y+ey,Math.max(1.5,r*0.14),0,6.283);ctx.fill();
+    ctx.beginPath();ctx.arc(c.x+ex+r*0.18,c.y+ey,Math.max(1.5,r*0.14),0,6.283);ctx.fill();
+  }
+
+  // 常驻渲染：开始界面也能看到底
+  (function idleLoop(){ if(state==='idle'){draw();requestAnimationFrame(idleLoop);} })();
+})();
+</script>
+</body>
+</html>
