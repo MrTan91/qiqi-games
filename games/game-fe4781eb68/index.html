@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob:; media-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'"><title>逗逗那条鱼</title>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>逗逗那条鱼</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#0b2a3a;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;-webkit-user-select:none;user-select:none;touch-action:none}
+canvas{display:block;width:100vw;height:100vh}
+#hud{position:fixed;left:0;right:0;top:0;padding:14px 16px;display:flex;justify-content:space-between;align-items:center;color:#eaf7ff;font-size:15px;pointer-events:none;text-shadow:0 1px 3px rgba(0,0,0,.4)}
+#hud b{font-size:20px;color:#ffe08a}
+#tip{position:fixed;left:0;right:0;bottom:18px;text-align:center;color:#bfe6f5;font-size:13px;opacity:.85;pointer-events:none}
+#over{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;background:rgba(5,20,30,.72);color:#eaf7ff;z-index:5}
+#over h2{margin:0 0 10px;font-size:26px;color:#ffe08a}
+#over p{margin:4px 0;font-size:15px;color:#bfe6f5}
+#over button{margin-top:18px;padding:10px 34px;font-size:17px;border:none;border-radius:999px;background:#ffd76a;color:#5a3a00;font-weight:bold;cursor:pointer}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hud"><span>泡泡 <b id="score">0</b></span><span>剩 <b id="time">60</b> 秒</span></div>
+<div id="tip">手指或鼠标游到哪儿，小鱼就跟到哪儿</div>
+<div id="over"><h2>时间到啦</h2><p id="final"></p><p id="best"></p><button id="again">再来一局</button></div>
+<script>
+(function(){
+var cv=document.getElementById('c'),ctx=cv.getContext('2d');
+var W=0,H=0,DPR=Math.min(window.devicePixelRatio||1,2);
+function resize(){W=window.innerWidth;H=window.innerHeight;cv.width=W*DPR;cv.height=H*DPR;ctx.setTransform(DPR,0,0,DPR,0,0);}
+resize();window.addEventListener('resize',resize);
+
+var pointer={x:0,y:0},hasPointer=false;
+function setP(x,y){pointer.x=x;pointer.y=y;hasPointer=true;}
+window.addEventListener('mousemove',function(e){setP(e.clientX,e.clientY);});
+window.addEventListener('touchstart',function(e){var t=e.touches[0];setP(t.clientX,t.clientY);e.preventDefault();},{passive:false});
+window.addEventListener('touchmove',function(e){var t=e.touches[0];setP(t.clientX,t.clientY);e.preventDefault();},{passive:false});
+
+var fish={x:0,y:0,vx:0,vy:0,dir:1,ang:0,phase:0};
+var bubbles=[],ripples=[],sparks=[],score=0,t=0;
+var GAME_LEN=60,timeLeft=GAME_LEN,running=false;
+var scoreEl=document.getElementById('score'),timeEl=document.getElementById('time');
+var overEl=document.getElementById('over'),finalEl=document.getElementById('final'),bestEl=document.getElementById('best');
+var best=0;
+var COLORS=['#ffe08a','#ff9ec7','#9be7ff','#b8ffcf'];
+
+function spawnBubble(){
+  var r=14+Math.random()*10;
+  bubbles.push({x:40+Math.random()*(W-80),y:40+Math.random()*(H-80),r:r,color:COLORS[(Math.random()*COLORS.length)|0],ph:Math.random()*6.28});
+}
+function start(){
+  score=0;bubbles=[];ripples=[];sparks=[];timeLeft=GAME_LEN;
+  fish.x=W/2;fish.y=H/2;fish.vx=0;fish.vy=0;
+  for(var i=0;i<4;i++)spawnBubble();
+  overEl.style.display='none';running=true;
+}
+document.getElementById('again').addEventListener('click',function(e){e.stopPropagation();start();});
+overEl.addEventListener('touchstart',function(e){e.stopPropagation();},{passive:false});
+overEl.addEventListener('mousemove',function(e){e.stopPropagation();});
+function end(){
+  running=false;
+  if(score>best)best=score;
+  finalEl.textContent='这局吃到 '+score+' 个泡泡';
+  bestEl.textContent='最好成绩：'+best+'（再来一局重开）';
+  overEl.style.display='flex';
+}
+
+function loop(){
+  requestAnimationFrame(loop);
+  var dt=0.016;
+  t+=dt;
+  if(running){
+    timeLeft-=dt;
+    if(timeLeft<=0){timeLeft=0;end();}
+  }
+  timeEl.textContent=Math.ceil(timeLeft);
+  scoreEl.textContent=score;
+
+  var g=ctx.createLinearGradient(0,0,0,H);
+  g.addColorStop(0,'#0e3a52');g.addColorStop(1,'#07202e');
+  ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+  ctx.save();ctx.globalAlpha=0.06;ctx.fillStyle='#9be7ff';
+  for(var k=0;k<4;k++){var y=(t*18+k*160)%(H+200)-100;ctx.beginPath();ctx.ellipse(W*(0.2+0.2*k),y,W*0.35,26,0,0,6.283);ctx.fill();}
+  ctx.restore();
+
+  var tx=hasPointer?pointer.x:W/2+Math.cos(t*0.6)*W*0.25;
+  var ty=hasPointer?pointer.y:H/2+Math.sin(t*0.8)*H*0.22;
+  var dx=tx-fish.x,dy=ty-fish.y,d=Math.sqrt(dx*dx+dy*dy)||1;
+  var pull=Math.min(d,1)*0.06+0.02;
+  fish.vx+=(dx/d)*pull*2.2;fish.vy+=(dy/d)*pull*2.2;
+  fish.vx*=0.92;fish.vy*=0.92;
+  fish.x+=fish.vx;fish.y+=fish.vy;
+  fish.x=Math.max(20,Math.min(W-20,fish.x));fish.y=Math.max(20,Math.min(H-20,fish.y));
+  var sp=Math.sqrt(fish.vx*fish.vx+fish.vy*fish.vy);
+  if(Math.abs(fish.vx)>0.15)fish.dir=fish.vx>0?1:-1;
+  fish.ang=Math.atan2(fish.vy,Math.abs(fish.vx)||0.001)*0.5;
+  fish.phase+=0.12+sp*0.05;
+
+  for(var b=bubbles.length-1;b>=0;b--){
+    var o=bubbles[b];o.y-=0.25+Math.sin(t+o.ph)*0.15;
+    if(o.y<-30){bubbles.splice(b,1);if(running)spawnBubble();continue;}
+    var ddx=o.x-fish.x,ddy=o.y-fish.y,dd=Math.sqrt(ddx*ddx+ddy*ddy);
+    if(running&&dd<o.r+16){
+      score++;sparks.push({x:o.x,y:o.y,a:1,c:o.color});
+      ripples.push({x:o.x,y:o.y,r:o.r,a:1});
+      bubbles.splice(b,1);spawnBubble();
+    }
+  }
+  for(var b2=0;b2<bubbles.length;b2++){
+    var bb=bubbles[b2];
+    ctx.save();
+    ctx.globalAlpha=0.88;
+    var bg=ctx.createRadialGradient(bb.x-bb.r*0.3,bb.y-bb.r*0.3,1,bb.x,bb.y,bb.r);
+    bg.addColorStop(0,'rgba(255,255,255,.8)');bg.addColorStop(0.4,bb.color);bg.addColorStop(1,'rgba(255,255,255,.15)');
+    ctx.fillStyle=bg;ctx.beginPath();ctx.arc(bb.x,bb.y,bb.r+Math.sin(t*3+bb.ph)*1.2,0,6.283);ctx.fill();
+    ctx.strokeStyle='rgba(255,255,255,.7)';ctx.lineWidth=1.5;ctx.stroke();ctx.restore();
+  }
+  for(var r=ripples.length-1;r>=0;r--){var rp=ripples[r];rp.r+=1.6;rp.a-=0.03;if(rp.a<=0){ripples.splice(r,1);continue;}
+    ctx.save();ctx.globalAlpha=rp.a;ctx.strokeStyle='#ffe08a';ctx.lineWidth=2;ctx.beginPath();ctx.arc(rp.x,rp.y,rp.r,0,6.283);ctx.stroke();ctx.restore();}
+  for(var s=sparks.length-1;s>=0;s--){var sk=sparks[s];sk.a-=0.04;if(sk.a<=0){sparks.splice(s,1);continue;}
+    ctx.save();ctx.globalAlpha=sk.a;ctx.fillStyle=sk.c;ctx.beginPath();ctx.arc(sk.x,sk.y,3,0,6.283);ctx.fill();ctx.restore();}
+
+  ctx.save();ctx.translate(fish.x,fish.y);ctx.scale(fish.dir,1);ctx.rotate(fish.ang);
+  var wag=Math.sin(fish.phase)*0.5;
+  ctx.fillStyle='#ffcf5c';
+  ctx.beginPath();ctx.moveTo(-16,0);
+  ctx.quadraticCurveTo(-30,-12+wag*10,-40,-16+wag*16);
+  ctx.quadraticCurveTo(-32,0,-40,16+wag*16);
+  ctx.quadraticCurveTo(-30,12+wag*10,-16,0);ctx.fill();
+  ctx.beginPath();ctx.moveTo(-6,-12);ctx.quadraticCurveTo(0,-28,10,-12);ctx.fill();
+  var fg=ctx.createLinearGradient(-20,-14,20,14);
+  fg.addColorStop(0,'#ffb347');fg.addColorStop(0.5,'#ffd76a');fg.addColorStop(1,'#ff9a3c');
+  ctx.fillStyle=fg;ctx.beginPath();ctx.ellipse(0,0,20,13,0,0,6.283);ctx.fill();
+  ctx.fillStyle='rgba(255,255,255,.45)';ctx.beginPath();ctx.ellipse(2,5,13,6,0,0,6.283);ctx.fill();
+  ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(10,-3,4.2,0,6.283);ctx.fill();
+  ctx.fillStyle='#1b1b1b';ctx.beginPath();ctx.arc(11.2,-3,2.2,0,6.283);ctx.fill();
+  ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(12,-3.8,0.8,0,6.283);ctx.fill();
+  ctx.fillStyle='rgba(255,120,150,.45)';ctx.beginPath();ctx.arc(5,3,3,0,6.283);ctx.fill();
+  ctx.restore();
+
+  if(hasPointer){ctx.save();ctx.globalAlpha=0.35+Math.sin(t*4)*0.1;ctx.strokeStyle='#9be7ff';ctx.lineWidth=1.5;ctx.beginPath();ctx.arc(tx,ty,8,0,6.283);ctx.stroke();ctx.restore();}
+}
+start();
+loop();
+})();
+</script>
+</body>
+</html>
